@@ -8,6 +8,7 @@ import * as pendentes from './commands/pendentes.js';
 import * as relatorio from './commands/relatorio.js';
 import * as transferir from './commands/transferir.js';
 import * as validacao from './commands/validacao.js';
+import { monitorarConexao, saudavel } from './conexao.js';
 import { carregarPosts } from './historico.js';
 import * as botoesValidacao from './interactions/validacao.js';
 import { agendarFechamento } from './jobs/fechamentoMensal.js';
@@ -47,6 +48,7 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.Error, (e) => console.error('Erro do client:', e));
 client.on(Events.Warn, (m) => console.warn('Aviso do client:', m));
+monitorarConexao(client);
 
 client.on(Events.InteractionCreate, async (interaction) => {
   if (interaction.isAutocomplete()) {
@@ -102,8 +104,10 @@ client.login(env.token);
 
 // Hospedagens como o Render definem PORT e exigem uma porta aberta; o ping externo nela evita que o serviço durma.
 if (process.env.PORT) {
+  // 503 enquanto a conexão com o Discord estiver caída ou travada: o UptimeRobot registra o incidente.
   createServer((_req, res) => {
-    res.writeHead(client.isReady() ? 200 : 503, { 'Content-Type': 'text/plain' });
-    res.end(client.isReady() ? 'ok' : 'conectando');
+    const ok = saudavel(client);
+    res.writeHead(ok ? 200 : 503, { 'Content-Type': 'text/plain' });
+    res.end(ok ? 'ok' : 'sem conexão com o Discord');
   }).listen(process.env.PORT, () => console.log(`Health check na porta ${process.env.PORT}`));
 }

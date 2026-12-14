@@ -65,10 +65,13 @@ Rodar os testes: `npm test` (funções de data/hora e leitura do embed; não pre
 ### Hospedagem
 - **Discloud**: compacte o projeto **sem** `node_modules` (com `.env`, `discloud.config`, `assets/`, `src/`, `package.json`) e envie pelo site ou `/upload` no bot da Discloud.
 - **Railway / Fly.io / VPS**: há um `Dockerfile`. Configure as variáveis do `.env` no painel em vez de enviar o arquivo.
+- **Render** (Web Service grátis): o Render define `PORT` e o bot abre nela um health check. Para a instância não dormir, um monitor HTTP (ex.: UptimeRobot) chama a URL do serviço a cada 5 min.
 
 Use só **uma** instância rodando por vez (senão os lembretes saem em dobro).
 
 Erros inesperados vão para o log e o bot continua no ar. Uma exceção não capturada encerra o processo com código 1 para a hospedagem reiniciar (na Discloud, `AUTORESTART=true` no `discloud.config`). Ctrl+C e deploy (`SIGTERM`) desconectam do Discord antes de sair.
+
+Quedas, reconexões e retomadas da conexão com o Discord vão para o log. O health check responde 503 enquanto a conexão estiver caída ou travada (pronta, mas sem heartbeat há mais de 3 min), então o monitor registra o incidente. Se a conexão ficar ruim por 5 min seguidos, o processo encerra com código 1 e a hospedagem reinicia o bot.
 
 ## Imagens do tutorial
 Ficam em `assets/` e são geradas de `tools/tutorial/index.html` com `npm run assets` (Edge headless). Para usar prints reais, substitua os PNGs mantendo os nomes e rode `npm run setup -- --republicar`.

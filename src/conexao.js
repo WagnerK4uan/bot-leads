@@ -1,0 +1,57 @@
+import { Events, Status } from 'discord.js';
+
+// O Discord pede um heartbeat a cada ~41 s; 3 min sem resposta = conexão travada.
+export const HEARTBEAT_MAX_MS = 3 * 60_000;
+// Tempo seguido sem conexão saudável antes de encerrar o processo para a hospedagem reiniciar.
+export const REINICIAR_APOS_MS = 5 * 60_000;
+const INTERVALO_MS = 60_000;
+
+/**
+ * Conexão saudável: shard pronto e com heartbeat respondido há pouco. Só "pronto" não basta:
+ * uma conexão travada continua Ready, mas o Discord para de entregar os eventos (cliques).
+ */
+export function conexaoSaudavel(status, lastPingTimestamp, agora = Date.now()) {
+  if (status !== Status.Ready) return false;
+  // -1/undefined: ainda não houve heartbeat (logo após conectar); o status manda.
+  if (!(lastPingTimestamp > 0)) return true;
+  return agora - lastPingTimestamp <= HEARTBEAT_MAX_MS;
+}
+
+export function saudavel(client) {
+  if (!client.isReady()) return false;
+  const shard = client.ws.shards.first();
+  return conexaoSaudavel(shard?.status ?? client.ws.status, shard?.lastPingTimestamp);
+}
+
+const STATUS_NOME = Object.fromEntries(Object.entries(Status).filter(([, v]) => typeof v === 'number').map(([k, v]) => [v, k]));
+
+/** Loga quedas e reconexões com o Discord e reinicia o processo se a conexão ficar ruim por muito tempo. */
+export function monitorarConexao(client) {
+  client.on(Events.ShardDisconnect, (ev, id) => console.warn(`Conexão ${id} com o Discord caiu (código ${ev?.code ?? '?'}).`));
+  client.on(Events.ShardReconnecting, (id) => console.warn(`Reconectando ${id} ao Discord...`));
+  client.on(Events.ShardResume, (id, replayed) => console.log(`Conexão ${id} retomada (${replayed} eventos reenviados).`));
+  client.on(Events.ShardReady, (id) => console.log(`Conexão ${id} pronta.`));
+  client.on(Events.ShardError, (e, id) => console.error(`Erro na conexão ${id}:`, e.message));
+  client.on(Events.Invalidated, () => {
+    console.error('Sessão com o Discord invalidada; encerrando para reiniciar.');
+    process.exit(1);
+  });
+
+  let ruimDesde = null;
+  setInterval(() => {
+    if (saudavel(client)) {
+      if (ruimDesde) console.log('Conexão com o Discord normalizada.');
+      ruimDesde = null;
+      return;
+    }
+    const shard = client.ws.shards.first();
+    const ultimo = shard?.lastPingTimestamp > 0 ? `${Math.round((Date.now() - shard.lastPingTimestamp) / 1000)} s` : 'nunca';
+    if (!ruimDesde) {
+      ruimDesde = Date.now();
+      console.warn(`Conexão com o Discord não está saudável (status ${STATUS_NOME[shard?.status] ?? '?'}, último heartbeat há ${ultimo}).`);
+    } else if (Date.now() - ruimDesde >= REINICIAR_APOS_MS) {
+      console.error(`Conexão com o Discord ruim há ${Math.round((Date.now() - ruimDesde) / 60_000)} min; encerrando para a hospedagem reiniciar.`);
+      process.exit(1);
+    }
+  }, INTERVALO_MS).unref();
+}
