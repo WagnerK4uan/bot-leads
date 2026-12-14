@@ -4,6 +4,9 @@ import { Events, Status } from 'discord.js';
 export const HEARTBEAT_MAX_MS = 3 * 60_000;
 // Tempo seguido sem conexão saudável antes de encerrar o processo para a hospedagem reiniciar.
 export const REINICIAR_APOS_MS = 5 * 60_000;
+// Antes do primeiro login: o Discord pode mandar esperar vários minutos (retry-after de um 429) e o
+// discord.js espera sozinho; reiniciar antes disso só faz o bot pedir de novo e continuar bloqueado.
+export const LOGIN_MAX_MS = 20 * 60_000;
 const INTERVALO_MS = 60_000;
 
 /**
@@ -90,7 +93,7 @@ export function monitorarConexao(client) {
     if (!ruimDesde) {
       ruimDesde = Date.now();
       console.warn(`Conexão com o Discord não está saudável (status ${STATUS_NOME[shard?.status] ?? '?'}, último heartbeat há ${ultimo}).`);
-    } else if (Date.now() - ruimDesde >= REINICIAR_APOS_MS) {
+    } else if (Date.now() - ruimDesde >= (client.readyAt ? REINICIAR_APOS_MS : LOGIN_MAX_MS)) {
       console.error(`Conexão com o Discord ruim há ${Math.round((Date.now() - ruimDesde) / 60_000)} min; encerrando para a hospedagem reiniciar.`);
       process.exit(1);
     }
