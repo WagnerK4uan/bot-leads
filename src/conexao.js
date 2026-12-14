@@ -23,6 +23,31 @@ export function saudavel(client) {
   return conexaoSaudavel(shard?.status ?? client.ws.status, shard?.lastPingTimestamp);
 }
 
+const URL_GATEWAY = 'https://discord.com/api/v10/gateway';
+
+/**
+ * Consulta o /gateway antes do login, do mesmo IP do bot. Bloqueio da Cloudflare (429/403, "error code: 1015")
+ * trava o login sem erro e sem aviso de limite; este log mostra se é isso. Não usa o token.
+ */
+export async function diagnosticarAcessoDiscord(buscar = fetch) {
+  try {
+    const resposta = await buscar(URL_GATEWAY, { signal: AbortSignal.timeout(15_000) });
+    const corpo = (await resposta.text()).replace(/\s+/g, ' ').slice(0, 200);
+    const bloqueado = resposta.status === 429 || resposta.status === 403 || /error code: 1015|cloudflare/i.test(corpo);
+    const cabecalhos = ['cf-ray', 'retry-after', 'x-ratelimit-global', 'x-ratelimit-scope']
+      .map((nome) => [nome, resposta.headers.get(nome)])
+      .filter(([, valor]) => valor !== null)
+      .map(([nome, valor]) => `${nome}=${valor}`)
+      .join(' ');
+    const log = bloqueado ? console.error : console.log;
+    log(`[diagnostico] GET /gateway -> ${resposta.status}${bloqueado ? ' (IP BLOQUEADO pelo Discord/Cloudflare)' : ''} ${cabecalhos} | ${corpo}`);
+    return { status: resposta.status, bloqueado };
+  } catch (e) {
+    console.error(`[diagnostico] GET /gateway falhou: ${e.message}`);
+    return { status: null, bloqueado: false };
+  }
+}
+
 const STATUS_NOME = Object.fromEntries(Object.entries(Status).filter(([, v]) => typeof v === 'number').map(([k, v]) => [v, k]));
 
 /** Loga quedas e reconexões com o Discord e reinicia o processo se a conexão ficar ruim por muito tempo. */
@@ -35,8 +60,14 @@ export function monitorarConexao(client) {
   const passo = (m) => {
     if (!/token/i.test(m)) console.log(`[login] ${m}`);
   };
+  // Cada resposta da API durante o login: mostra a chamada que volta com erro em vez de travar em silêncio.
+  const respostaRest = (requisicao, resposta) => console.log(`[login] REST ${requisicao.method} ${requisicao.route} -> ${resposta.status}`);
   client.on(Events.Debug, passo);
-  client.once(Events.ClientReady, () => client.off(Events.Debug, passo));
+  client.rest.on('response', respostaRest);
+  client.once(Events.ClientReady, () => {
+    client.off(Events.Debug, passo);
+    client.rest.off('response', respostaRest);
+  });
   client.on(Events.ShardDisconnect, (ev, id) => console.warn(`Conexão ${id} com o Discord caiu (código ${ev?.code ?? '?'}).`));
   client.on(Events.ShardReconnecting, (id) => console.warn(`Reconectando ${id} ao Discord...`));
   client.on(Events.ShardResume, (id, replayed) => console.log(`Conexão ${id} retomada (${replayed} eventos reenviados).`));

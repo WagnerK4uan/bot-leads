@@ -8,7 +8,7 @@ import * as pendentes from './commands/pendentes.js';
 import * as relatorio from './commands/relatorio.js';
 import * as transferir from './commands/transferir.js';
 import * as validacao from './commands/validacao.js';
-import { monitorarConexao, saudavel } from './conexao.js';
+import { diagnosticarAcessoDiscord, monitorarConexao, saudavel } from './conexao.js';
 import { carregarPosts } from './historico.js';
 import * as botoesValidacao from './interactions/validacao.js';
 import { agendarFechamento } from './jobs/fechamentoMensal.js';
@@ -100,6 +100,7 @@ for (const sinal of ['SIGTERM', 'SIGINT']) {
   });
 }
 
+await diagnosticarAcessoDiscord();
 client.login(env.token);
 
 // Hospedagens como o Render definem PORT e exigem uma porta aberta; o ping externo nela evita que o serviço durma.
