@@ -27,6 +27,16 @@ const STATUS_NOME = Object.fromEntries(Object.entries(Status).filter(([, v]) => 
 
 /** Loga quedas e reconexões com o Discord e reinicia o processo se a conexão ficar ruim por muito tempo. */
 export function monitorarConexao(client) {
+  // Login que não termina e não dá erro costuma ser limite de requisições (429) ou IP bloqueado pelo Discord.
+  client.rest.on('rateLimited', (info) =>
+    console.warn(`Limite de requisições do Discord: ${info.method} ${info.route}, aguardando ${Math.round(info.timeToReset / 1000)} s (global: ${info.global}).`),
+  );
+  // Até conectar, mostra cada passo do login; depois disso o debug é barulhento demais.
+  const passo = (m) => {
+    if (!/token/i.test(m)) console.log(`[login] ${m}`);
+  };
+  client.on(Events.Debug, passo);
+  client.once(Events.ClientReady, () => client.off(Events.Debug, passo));
   client.on(Events.ShardDisconnect, (ev, id) => console.warn(`Conexão ${id} com o Discord caiu (código ${ev?.code ?? '?'}).`));
   client.on(Events.ShardReconnecting, (id) => console.warn(`Reconectando ${id} ao Discord...`));
   client.on(Events.ShardResume, (id, replayed) => console.log(`Conexão ${id} retomada (${replayed} eventos reenviados).`));
